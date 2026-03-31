@@ -33,10 +33,11 @@ def variance_pc(probs, coefs):
 
                 ##-----##
 
-def variance_coef_state(state, povm_mat, coefs):
+##
+def variance_coef_state(state, povm_mat, coefs, basis_mat):
     # variance from choice of coefficients and fixed state
     # probability distribution is obtained directly from the state:
-    probs = nnz_probs(povm_mat, state)
+    probs = nnz_probs(povm_mat, state, basis_mat)
     return variance_pc(probs, coefs)
 
                 ##-----##
@@ -44,14 +45,15 @@ def variance_coef_state(state, povm_mat, coefs):
 def variance_coef_freevars(x, povm_mat, basis_mat, coefs):
     # *negative variance* from choice of coefficients and free variables (specific for fix_coef_var_optimisation)
     # (negativity imposed to turn concave function into convex for minimisation)
-    state = sf.flat_state_from_mat(x, basis_mat) # adapts free variables into a density matrix (in proper subspace)
-    probs = nnz_probs(povm_mat, state)           # returns probability distribution given the reconstructed state
+    state = sf.flat_state_from_mat(x, basis_mat)  # adapts free variables into a density matrix (in proper subspace)
+    probs = nnz_probs(povm_mat, state, basis_mat) # returns probability distribution given the reconstructed state
     return -jnp.real(variance_pc(probs, coefs))   # real part imposed to avoid optimisation problems
 
                 ##-----##
 
-def nnz_probs(povm_mat, flat_rho):
-    probs = povm_mat @ flat_rho
+def nnz_probs(povm_mat, flat_rho, basis_mat):
+    # additional change of basis, to ensure probabilities are always real
+    probs = povm_mat @ jnp.conj(basis_mat.tranpose())@ basis_mat @ flat_rho 
     # raise the floor; 1e-12 is too small for the inverse below
     eps = 1e-6
     probs = jnp.clip(probs.real, eps, None)
@@ -91,19 +93,19 @@ def opt_invmat_state(povm_mat, probs):
 
                 ##-----##
 
-def opt_coef_state(povm_mat, flat_obs, flat_rho):
+def opt_coef_state(povm_mat, flat_obs, flat_rho, basis_mat):
     # optimal coefficients for the variance (and shadow norm) for a set of probabilities (fixed state)
-    probs = nnz_probs(povm_mat, flat_rho)
+    probs = nnz_probs(povm_mat, flat_rho, basis_mat)
     lmat  = opt_invmat_state(povm_mat, probs)
     return lmat @ flat_obs
 
                 ##-----##
 
-def opt_sn_state(povm_mat, flat_obs, flat_rho):
+def opt_sn_state(povm_mat, flat_obs, flat_rho, basis_mat):
     # optimal shadow norm (first term in variance) given an observable and a particular state
     # uses previous functions for calls
-    probs = nnz_probs(povm_mat, flat_rho)
-    coefs = opt_coef_state(povm_mat, flat_obs, flat_rho)
+    probs = nnz_probs(povm_mat, flat_rho, basis_mat)
+    coefs = opt_coef_state(povm_mat, flat_obs, flat_rho, basis_mat)
     dmat  = jnp.diag(probs)
     return jnp.real(jnp.conj(coefs) @ dmat @ coefs)  # always >= 0
 
@@ -113,9 +115,10 @@ def var_state_optimisation(x, povm_mat, basis_mat, flat_obs):
     # actual optimisation target function, constructing the state from the free parameters and estimates the variance 
     # using the optimal coefficients
     rho_flat = sf.flat_state_from_mat(x, basis_mat) # adapts free variables into a density matrix (in proper subspace)
-    return - opt_sn_state(povm_mat, flat_obs, rho_flat) + jnp.real((rho_flat @ flat_obs)**2)
+    return - opt_sn_state(povm_mat, flat_obs, rho_flat, basis_mat) + jnp.real((rho_flat @ flat_obs)**2)
 
-                ##-----##
+                ##-----##2
+    
 # -------- JAX: lightweight Adam to replace SciPy --------
 
 def _adam_minimize(fun, x0, steps=500, lr=5e-3, beta1=0.9, beta2=0.999, eps=1e-8):
@@ -161,14 +164,13 @@ def variance_optimisation(povm_cm, basis_m, observable):
     
     x0 = jnp.ones((D,), dtype=jnp.float64) / D
 
-
     # JAX: replace SciPy minimize with Adam on the same target
     loss = lambda x: var_state_optimisation(x, povm_cm, basis_m, flatobs)
     loss = jax.jit(loss)
     xs, neg_var = _adam_minimize(loss, x0, steps=2000, lr=5e-3)
 
     flat_rhos = sf.flat_state_from_mat(xs, basis_m) # optimal state
-    ocs  = opt_coef_state(povm_cm, flatobs, flat_rhos)
+    ocs  = opt_coef_state(povm_cm, flatobs, flat_rhos, basis_m)
     rhos = (basis_m @ flat_rhos).reshape((d, d))
     var  = -neg_var
     

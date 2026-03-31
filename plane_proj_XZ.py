@@ -1,3 +1,19 @@
+# -*- coding: utf-8 -*-
+# ---
+# jupyter:
+#   jupytext:
+#     formats: ipynb,py:light
+#     text_representation:
+#       extension: .py
+#       format_name: light
+#       format_version: '1.5'
+#       jupytext_version: 1.13.6
+#   kernelspec:
+#     display_name: Python 3 (ipykernel)
+#     language: python
+#     name: python3
+# ---
+
 # JAX mirror of plane_proj_XZ.py (kept variable names/flow)
 # Minor changes:
 # - Uses the JAX modules
@@ -89,7 +105,7 @@ def solve_thetas(theta_array, pcm, bm, N):
         # CPU or single GPU → just use jit+vmap
         return single_device(theta_array)
 
-    
+
 # -------
 
 # --- helper function mirroring your structure ---

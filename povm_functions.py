@@ -3,9 +3,10 @@
 import jax.numpy as jnp
 
 # additional useful functions for POVm generation and handling
-## tensor_same:       returns tensor product of the same object N times iteratively - both single ob servables or full POVMs
-## povm_coef_matrix:  returns the coefficient matrix in the proper basis (and the basis matrix) of an input POVM
-## pauli_povm_single: returns POVM out of Pauli projectors for a single qubit (both plane or full POVMS)
+## tensor_same:         returns tensor product of the same object N times iteratively - both single observables or full POVMs
+## hermitian_basis_mat: returns a Hermitian basis in which to express the POVM and observables based on dimension d 
+## povm_coef_matrix:    returns the coefficient matrix in the proper basis (and the basis matrix) of an input POVM
+## pauli_povm_single:   returns POVM out of Pauli projectors for a single qubit (both plane or full POVMS)
 
 
 def tensor_same(povm, N):
@@ -26,6 +27,42 @@ def tensor_same(povm, N):
         return new_povm
     
                 ##-----##
+
+def hermitian_basis_mat (d):    
+    # N.B. needs to be properly adapted
+    
+    # construction of basis basis from the canonical vectors,
+    # where the *columns* represent the flattened matrices
+    vecs = jnp.eye(d)
+
+    foo = jnp.zeros((d**2,d**2)) # Initialize the Hermitian basis matrix
+    
+    for i in range(d):
+        for j = 1:d
+            q = jnp.outer(vecs[i,:].transpose(),vecs[j,:]) # Construct the *canonical* basis vector
+            ind = d*(i-1)+j; % unique index
+            # diagonal terms
+            if (j == i) :
+                foo[ind,:] = jnp.flatten(q);
+            # since every off-diagonal term defines *two* different
+            # combinations (symmetrised and anti-symmetrised), for
+            # simplicity of keeping count we distinguish whether j<i or j>i
+            # off-diagonal terms : symmetriesed term
+            elif (j > i):
+                sym = (q+q.transpose())                   % symmetrised terms (require normalisation)
+                foo[ind,:] = sym.flatten()/jnp.sqrt(2)
+            # off-diagonal terms: anti-symmetrised terms
+            else
+                ant = 1j*(q-q.transpose())
+                foo[ind,:] = ant.flatten()/jnp.sqrt(2)
+            end
+        end
+    end
+
+    hbm = foo.transpose(); # columns as flattened basis elements
+
+        
+                    ##-----##
 
 def povm_coef_matrix(povm):
     # returns the coefficient matrix expressed in the proper basis of the subspace spanned by the effects
@@ -54,6 +91,9 @@ def povm_coef_matrix(povm):
         bm = Vh[:nz].T  # just to exclude floating point errors
     else:
         bm = jnp.eye(D, dtype=povm.dtype)
+        # ------ #
+        #bm = hermitian_basis_mat (d) # check    
+        # ------ #
     # basis matrix now collects a valid orthonormal basis as its *columns*
         
     pcm = can_coef_matrix @ bm
