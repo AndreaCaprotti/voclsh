@@ -38,9 +38,9 @@ def hermitian_basis_mat (d):
     foo = jnp.zeros((d**2,d**2)) # Initialize the Hermitian basis matrix
     
     for i in range(d):
-        for j = 1:d
+        for j in range(d):
             q = jnp.outer(vecs[i,:].transpose(),vecs[j,:]) # Construct the *canonical* basis vector
-            ind = d*(i-1)+j; % unique index
+            ind = d*(i-1)+j; # unique index
             # diagonal terms
             if (j == i) :
                 foo[ind,:] = jnp.flatten(q);
@@ -49,10 +49,10 @@ def hermitian_basis_mat (d):
             # simplicity of keeping count we distinguish whether j<i or j>i
             # off-diagonal terms : symmetriesed term
             elif (j > i):
-                sym = (q+q.transpose())                   % symmetrised terms (require normalisation)
+                sym = (q+q.transpose())                   # symmetrised terms (require normalisation)
                 foo[ind,:] = sym.flatten()/jnp.sqrt(2)
             # off-diagonal terms: anti-symmetrised terms
-            else
+            else:
                 ant = 1j*(q-q.transpose())
                 foo[ind,:] = ant.flatten()/jnp.sqrt(2)
             end
