@@ -35,31 +35,28 @@ def hermitian_basis_mat (d):
     # where the *columns* represent the flattened matrices
     vecs = jnp.eye(d)
 
-    foo = jnp.zeros((d**2,d**2)) # Initialize the Hermitian basis matrix
+    herm_bm = jnp.zeros((d**2,d**2), dtype=jnp.complex64) # Initialize the Hermitian basis matrix
     
     for i in range(d):
-        for j in range(d):
-            q = jnp.outer(vecs[i,:].transpose(),vecs[j,:]) # Construct the *canonical* basis vector
-            ind = d*(i-1)+j; # unique index
+        for l in range(d):
+            q = jnp.outer(vecs[i,:].T,vecs[l,:]) # Construct the *canonical* basis vector
+            ind = d*i+l; # unique index
             # diagonal terms
-            if (j == i) :
-                foo[ind,:] = jnp.flatten(q);
+            if (l == i) :
+                herm_bm = herm_bm.at[ind].set(q.reshape(-1))
             # since every off-diagonal term defines *two* different
             # combinations (symmetrised and anti-symmetrised), for
-            # simplicity of keeping count we distinguish whether j<i or j>i
+            # simplicity of keeping count we distinguish whether l<i or l>i
             # off-diagonal terms : symmetriesed term
-            elif (j > i):
-                sym = (q+q.transpose())                   # symmetrised terms (require normalisation)
-                foo[ind,:] = sym.flatten()/jnp.sqrt(2)
+            elif (l > i):
+                sym = (q+q.T)                   # symmetrised terms (require normalisation)
+                herm_bm = herm_bm.at[ind].set(sym.reshape(-1)/jnp.sqrt(2))
             # off-diagonal terms: anti-symmetrised terms
             else:
-                ant = 1j*(q-q.transpose())
-                foo[ind,:] = ant.flatten()/jnp.sqrt(2)
-            end
-        end
-    end
+                ant = 1j*(q-q.T)
+                herm_bm = herm_bm.at[ind].set(ant.reshape(-1)/jnp.sqrt(2))
 
-    hbm = foo.transpose(); # columns as flattened basis elements
+    return herm_bm.T; # columns as flattened basis elements
 
         
                     ##-----##
@@ -90,9 +87,9 @@ def povm_coef_matrix(povm):
     if nz < D:
         bm = Vh[:nz].T  # just to exclude floating point errors
     else:
-        bm = jnp.eye(D, dtype=povm.dtype)
+        #bm = jnp.eye(D, dtype=povm.dtype)
         # ------ #
-        #bm = hermitian_basis_mat (d) # check    
+        bm = hermitian_basis_mat (d) # check    
         # ------ #
     # basis matrix now collects a valid orthonormal basis as its *columns*
         

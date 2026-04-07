@@ -1,6 +1,8 @@
 # JAX PORT of opt_variance_coef.py
 # Changes:
 # - Replaced SciPy/Nelder–Mead with a tiny Adam optimizer (in-file) to stay JAX-native.
+# - change from float64 to float32 
+
 
 import jax
 import jax.numpy as jnp
@@ -65,8 +67,8 @@ def nnz_probs(povm_mat, flat_rho, basis_mat):
 
 def opt_Q_inverse(povm_mat, probs):
     # stole this part from following function since it has its own role elsewhere
-    povm_mat = jnp.asarray(povm_mat, dtype=jnp.float64)
-    probs    = jnp.asarray(probs,    dtype=jnp.float64)
+    povm_mat = jnp.asarray(povm_mat, dtype=jnp.float32)
+    probs    = jnp.asarray(probs,    dtype=jnp.float32)
 
     # Clamp probabilities to avoid huge weights
     eps = 1e-6
@@ -93,10 +95,11 @@ def opt_Q_inverse(povm_mat, probs):
     
                 ##-----##
 def opt_invmat_state(povm_mat, probs):
-    povm_mat = jnp.asarray(povm_mat, dtype=jnp.float64)
-    probs    = jnp.asarray(probs,    dtype=jnp.float64)
-
-    Qinv = opt_Q_inverse(povm_mat, probs):
+    povm_mat = jnp.asarray(povm_mat, dtype=jnp.float32)
+    probs    = jnp.asarray(probs,    dtype=jnp.float32)
+    inv_d = jnp.diag(1.0 / probs)
+    
+    Qinv = opt_Q_inverse(povm_mat, probs)
     lmat = inv_d @ povm_mat @ Qinv
     return lmat
 
@@ -120,12 +123,11 @@ def opt_sn_state(povm_mat, flat_obs, flat_rho, basis_mat):
 
                 ##-----##
 
-def var_state_optimisation_gen(x, povm_mat, basis_mat, flat_obs, nl_flag):
-    # General expression for optimal variance for a given state (that is, applies for every coefficient matrix and basis)
+def var_state_optimisation(x, povm_mat, basis_mat, flat_obs, nl_flag):
 
-    rho_flat = sf.flat_state_from_mat(x, basis_mat) # adapts free variables into a density matrix (in proper subspace)
+    flat_rho = sf.flat_state_from_mat(x, basis_mat) # adapts free variables into a density matrix (in proper subspace)
     probs = nnz_probs(povm_mat, flat_rho, basis_mat)
-
+    '''
     # then there is an alternative expression of the variance (which requires less matrix multiplications) 
     if jnp.count_nonzero(jnp.imag(povm_mat)) == 0 : # In case basis is Hermitian (or, simply, all entries of the coefmat real)
         qsingle = opt_Q_inverse(povm_mat, probs)
@@ -134,38 +136,40 @@ def var_state_optimisation_gen(x, povm_mat, basis_mat, flat_obs, nl_flag):
         # this adaptation to guarantee that the estimators constructed respect the tensor nature to extend the non-local property 
         if nl_flag > 1: # nl_flag represents the *number of times* tensor needs to be taken
             Q = tensor_same(qsingle, nl_flag)
-            rho_tens = tensor_same(rho_flat, nl_flag)
+            rho_tens = tensor_same(flat_rho, nl_flag)
             ev = rho_tens@flat_obs
         else:
             # standard expression
             Q = qsingle
-            ev = rho_flat @ flat_obs # check
+            ev = flat_rho @ flat_obs # check
 
         var = jnp.real(jnp.conj(flat_obs) @ Q @ flat_obs) - jnp.real(ev)**2
 
-    # general expression of variance (always works, simply requires more matrix multiplications
-    else:
-        
-        coefs = opt_coef_state(povm_mat, flat_obs, flat_rho, basis_mat)
-        invmat_opt = opt_invmat_state(povm_mat, probs)
-        #-----#
-        # non-linear adaptation
-        if nl_flag > 1: # nl_flag represents the *number of times* tensor needs to be taken
-            L = tensor_same(invmat_opt, nl_flag)
-            p = tensor_same(probs, nl_flag)
-            rho_tens = tensor_same(rho_flat, nl_flag)
-            ev = rho_tens@flat_obs
-        else:
-            # standard expression
-            L = invmat_opt
-            p = probs
-            ev = rho_flat @ flat_obs # check
-            
-        opt_coefs = L @ flat_obs
-        oc2 = jnp.conj(opt_coefs)*opt_coefs
-        
-        var = opt_sn_state(povm_mat, flat_obs, rho_flat, basis_mat) - jnp.real(ev)**2
+    #----------------------------------------------------#
     
+    # general expression of variance (always works, simply requires more matrix multiplications)
+    else:
+    '''      
+    coefs = opt_coef_state(povm_mat, flat_obs, flat_rho, basis_mat)
+    invmat_opt = opt_invmat_state(povm_mat, probs)
+    #-----#
+    # non-linear adaptation
+    if nl_flag > 1: # nl_flag represents the *number of times* tensor needs to be taken
+        L = tensor_same(invmat_opt, nl_flag)
+        p = tensor_same(probs, nl_flag)
+        rho_tens = tensor_same(flat_rho, nl_flag)
+        ev = rho_tens@flat_obs
+    else:
+        # standard expression
+        L = invmat_opt
+        p = probs
+        ev = flat_rho @ flat_obs # check
+        
+    opt_coefs = L @ flat_obs
+    oc2 = jnp.conj(opt_coefs)*opt_coefs
+    
+    var = opt_sn_state(povm_mat, flat_obs, flat_rho, basis_mat) - jnp.real(ev)**2
+
     return var # always defined *positive*
     
                 ##-----##2
@@ -174,8 +178,8 @@ def var_state_optimisation_gen(x, povm_mat, basis_mat, flat_obs, nl_flag):
 
 def _adam_minimize(fun, x0, steps=500, lr=5e-3, beta1=0.9, beta2=0.999, eps=1e-8):
     valgrad = jax.value_and_grad(fun)
-    # ensure everything is real (float64) to avoid complex promotions
-    x0 = jnp.asarray(x0, dtype=jnp.float64)
+    # ensure everything is real (float32) to avoid complex promotions
+    x0 = jnp.asarray(x0, dtype=jnp.float32)
     m  = jnp.zeros_like(x0)
     v  = jnp.zeros_like(x0)
 
@@ -203,7 +207,7 @@ def _adam_minimize(fun, x0, steps=500, lr=5e-3, beta1=0.9, beta2=0.999, eps=1e-8
 
 # --------------------------------------------------------------------
 
-def variance_optimisation(povm_cm, basis_m, observable, nl_flag):
+def variance_optimisation(povm_cm, basis_m, observable, nl_flag=1):
     # the real heart of the module, where the magic actually happens
     # takes as input - the POVM coefficient matrix
     #                - the proper basis matrix
@@ -214,7 +218,7 @@ def variance_optimisation(povm_cm, basis_m, observable, nl_flag):
     D = d**2
     flatobs = sf.flatten_in_basis(observable, basis_m)
     
-    x0 = jnp.ones((D,), dtype=jnp.float64) / D
+    x0 = jnp.ones((D,), dtype=jnp.float32) / D
 
     # JAX: replace SciPy minimize with Adam on the same target
     loss = lambda x: - var_state_optimisation(x, povm_cm, basis_m, flatobs, nl_flag) # enforce convexity of an otherwise positive-definite concave function
@@ -239,7 +243,7 @@ def fix_coef_var_optimisation(povm_cm, basis_m, coefs):
     D = max(basis_m.shape)  # dimension of HS space
     d = int(jnp.sqrt(D))
     
-    x0 = jnp.ones((D,), dtype=jnp.float64) / D
+    x0 = jnp.ones((D,), dtype=jnp.float32) / D
 
     def loss(x):
         return jnp.real(variance_coef_freevars(x, povm_cm, basis_m, coefs))
