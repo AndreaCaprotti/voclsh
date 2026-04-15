@@ -8,7 +8,6 @@ import jax.numpy as jnp
 ## povm_coef_matrix:    returns the coefficient matrix in the proper basis (and the basis matrix) of an input POVM
 ## pauli_povm_single:   returns POVM out of Pauli projectors for a single qubit (both plane or full POVMS)
 
-
 def tensor_same(povm, N):
     # takes the iterative tensor of the *same* object N times
     # can be used both for observables and POVMs (as long as they're arrays of objects)

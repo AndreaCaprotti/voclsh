@@ -71,8 +71,9 @@ def opt_Q_inverse(povm_mat, probs):
     probs    = jnp.asarray(probs,    dtype=jnp.float32)
 
     # Clamp probabilities to avoid huge weights
-    eps = 1e-6
-    probs = jnp.clip(probs, eps, None)
+    #eps = 1e-6
+    #probs = jnp.clip(probs, eps, None)
+    # assume all probabilities have already been properly clamped
 
     inv_d = jnp.diag(1.0 / probs)
 
@@ -92,8 +93,9 @@ def opt_Q_inverse(povm_mat, probs):
 
     I = jnp.eye(Q.shape[0], dtype=Q.dtype)
     return jnp.linalg.solve(Q_reg, I)
+
+            ##-----##
     
-                ##-----##
 def opt_invmat_state(povm_mat, probs):
     povm_mat = jnp.asarray(povm_mat, dtype=jnp.float32)
     probs    = jnp.asarray(probs,    dtype=jnp.float32)
@@ -240,7 +242,7 @@ def fix_coef_var_optimisation(povm_cm, basis_m, coefs):
     #                - the proper basis matrix
     #                - the coefficients chosen (these contain information about the target observable)
     
-    D = max(basis_m.shape)  # dimension of HS space
+    D = max(basis_m.shape)  # dimension of complete HS space (while min(basis_m.shape) is the dimension of the subspace spanned by the POVM
     d = int(jnp.sqrt(D))
     
     x0 = jnp.ones((D,), dtype=jnp.float32) / D
@@ -256,3 +258,47 @@ def fix_coef_var_optimisation(povm_cm, basis_m, coefs):
     var  = -neg_var
     
     return [jnp.real(var), rhos]
+
+                ##-----##
+
+# --------------------------------------------------------------------
+
+# as a quantification of maximal upper bound of a fixed POVM scheme,
+# we consider the minimal maximum eigenvalue of the variance operator
+
+# I thought there was a smarter parametrization, unfortunately I was wrong
+    
+def _max_eig_coef_mat(povm_mat, basis_mat, flat_rho):
+    # Estimates the maximal eigenvalue of the variance operator
+    # (this could be largely improved since it admits SDP expression)
+
+    # dependence on variable x
+    probs = nnz_probs(povm_mat, flat_rho, basis_mat)
+    Q_inv = opt_Q_inverse(povm_mat, probs);
+    Var_op = Q_inv - jnp.outer(flat_rho,flat_rho) # we save on computation by expressing the matrix directly in terms of the variable
+    
+    eigenvalues = jnp.real(jnp.linalg.eigvals(Var_op)) 
+    # real casting to eliminate imaginary part, since eigenvalues are guaranteed to be real positive
+
+    return jnp.sort(eigenvalues)[-1] # we're looking for the largest available eigenvalue
+
+
+def max_povm_eig_minimisation(povm_mat, basis_m, n_steps_arg=2000):
+    
+    D = max(basis_m.shape)  # dimension of complete HS space (while min(basis_m.shape) is the dimension of the subspace spanned by the POVM
+    d = int(jnp.sqrt(D))    
+    x0 = jnp.ones((D,), dtype=jnp.float32) / D
+
+    povm_mat = jnp.asarray(jnp.real(povm_mat), dtype=jnp.float32) # real casting (it should already be real, by definition)
+
+    loss = lambda x: _max_eig_coef_mat(povm_mat, basis_m, sf.flat_state_from_mat(x, basis_m)) 
+    loss = jax.jit(loss)
+    xs, mm_lambda = _adam_minimize(loss, x0, steps=n_steps_arg, lr=5e-3)
+
+    flat_rhos = sf.flat_state_from_mat(xs, basis_m) # optimal state
+    rhos = (basis_m @ flat_rhos).reshape((d, d))
+    
+    
+    return [mm_lambda, rhos]
+
+                ##-----##
